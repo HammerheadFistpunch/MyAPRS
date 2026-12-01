@@ -53,7 +53,29 @@ jobs:
           if (!(Test-Path $status)) { throw 'Logger did not publish status' }
           $dashboard = Invoke-RestMethod http://localhost:5008/api/status
           if ($dashboard.callsign -ne 'N0CALL-9') { throw 'Dashboard did not report the configured station' }
-          if ((Invoke-WebRequest http://localhost:5008/).Content -notmatch 'MyAPRS') { throw 'Dashboard page did not load' }
+          $page = (Invoke-WebRequest http://localhost:5008/).Content
+          if ($page -notmatch 'Positions by date' -or $page -match 'Recent route') { throw 'Histogram did not replace the route plot' }
+          $archive = Join-Path $env:ProgramData 'MyAPRS\data\N0CALL-9.csv'
+          $today = (Get-Date).Date
+          $yesterday = $today.AddDays(-1)
+          $rows = @(
+            'time,lasttime,lat,lng,speed,course,altitude,comment'
+            "$( [DateTimeOffset]::new($yesterday.AddHours(9)).ToString('O') ),,40.111,-111.111,0,0,10,old"
+            "$( [DateTimeOffset]::new($today.AddHours(9)).ToString('O') ),,40.222,-111.222,0,0,10,first"
+            "$( [DateTimeOffset]::new($today.AddHours(10)).ToString('O') ),,40.333,-111.333,0,0,10,second"
+          )
+          Set-Content $archive $rows
+          $from = $yesterday.ToString('yyyy-MM-dd')
+          $through = $today.ToString('yyyy-MM-dd')
+          $query = "from=$from&through=$through"
+          $bins = Invoke-RestMethod "http://localhost:5008/api/histogram?$query"
+          if ($bins.Count -ne 2 -or $bins[0].count -ne 1 -or $bins[1].count -ne 2) { throw 'Histogram counts are wrong' }
+          $csv = (Invoke-WebRequest "http://localhost:5008/export?$query&format=csv").Content
+          if (($csv -split "`n").Count -lt 4 -or $csv -notmatch '40.333') { throw 'CSV export is incomplete' }
+          $kml = (Invoke-WebRequest "http://localhost:5008/export?$query&format=kml").Content
+          if ($kml -notmatch '40.333' -or $kml -notmatch '40.111') { throw 'KML export is incomplete' }
+          $kmz = Invoke-WebRequest "http://localhost:5008/export?$query&format=kmz"
+          if ($kmz.Headers['Content-Type'] -notmatch 'kmz') { throw 'KMZ export failed' }
           Stop-Process -Id $oldPid -Force
           $deadline = (Get-Date).AddSeconds(35)
           do {
@@ -61,8 +83,6 @@ jobs:
             $restarted = Get-CimInstance Win32_Service -Filter "Name='MyAPRS'"
           } until (($restarted.State -eq 'Running' -and $restarted.ProcessId -ne $oldPid) -or (Get-Date) -gt $deadline)
           if ($restarted.State -ne 'Running' -or $restarted.ProcessId -eq $oldPid) { throw 'Logger did not restart' }
-          $archive = Join-Path $env:ProgramData 'MyAPRS\data\N0CALL-9.csv'
-          Set-Content $archive 'time,lasttime,lat,lng,speed,course,altitude,comment'
           $uninstall = Start-Process "$env:ProgramFiles\MyAPRS\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit code $($uninstall.ExitCode)" }
           if (Get-Service MyAPRS -ErrorAction SilentlyContinue) { throw 'Uninstall left the service registered' }

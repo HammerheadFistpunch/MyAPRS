@@ -20,8 +20,12 @@ and keeps the existing archive and settings.
 
 ## Use
 
-Open `http://YOUR-SERVER:5008/` on your private network for live status, the
-most recent 500 positions plotted as a route, and a date-range KMZ download.
+Open `http://YOUR-SERVER:5008/` on your private network for live status, a
+histogram of positions per local date, and date-range KMZ, KML, or CSV downloads.
+Choose the dates (up to 367 days inclusive), click **Update chart** to view
+counts, then choose a download format. CSV preserves the recorded position
+columns and timestamps; KML contains the selected route as a Google Earth
+LineString (at least two positions are needed).
 The installer reserves the HTTP URL for the LocalService account and opens
 TCP 5008 on the Windows **Private** firewall profile. The dashboard exposes
 station location history without a login: use it only on a trusted network;
@@ -32,8 +36,10 @@ the icon to open the status and export window. Choose the first and last local
 dates to include, then select **Export KMZ**. Closing the window, exiting the
 tray app, or signing out leaves the service running.
 
-Station CSVs are kept under `%ProgramData%\MyAPRS\data` and can be read by
-local Windows users. New samples have UTC timestamps. Legacy timestamps
+Station CSVs are kept under `%ProgramData%\MyAPRS\data\CALLSIGN.csv` and can be
+read by local Windows users. The current service state is in
+`%ProgramData%\MyAPRS\data\status.json`. NSSM does not write a separate
+text log by default. New samples have UTC timestamps. Legacy timestamps
 without offsets are interpreted in the PC's local time zone during export.
 The decoder carries over the previous uncompressed and Mic-E support.
 To change the station or altitude setting, rerun Setup.
