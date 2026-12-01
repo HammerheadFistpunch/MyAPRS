@@ -24,10 +24,12 @@ internal sealed class Dashboard
         }
     }
 
-    private static bool TryRange(HttpListenerRequest request, out DateOnly from, out DateOnly through) =>
-        DateOnly.TryParseExact(request.QueryString["from"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out from) &&
-        DateOnly.TryParseExact(request.QueryString["through"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out through) &&
-        through >= from && through.DayNumber - from.DayNumber <= 366;
+    private static bool TryRange(HttpListenerRequest request, out DateOnly from, out DateOnly through)
+    {
+        bool validFrom = DateOnly.TryParseExact(request.QueryString["from"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out from);
+        bool validThrough = DateOnly.TryParseExact(request.QueryString["through"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out through);
+        return validFrom && validThrough && through >= from && through.DayNumber - from.DayNumber <= 366;
+    }
 
     private static async Task HandleAsync(HttpListenerContext context)
     {
