@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
-using System.ServiceProcess;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -33,28 +32,28 @@ internal static class Archive
 internal sealed record LoggerStatus(
     string State, string? Detail, DateTimeOffset? LastPacket, long Logged, DateTimeOffset Updated);
 
-internal sealed class LoggerService : ServiceBase
+internal sealed class LoggerService
 {
     private readonly CancellationTokenSource shutdown = new();
-    private Task? worker;
     private LoggerStatus status = new("Starting", null, null, 0, DateTimeOffset.UtcNow);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(10);
 
-    public LoggerService() => ServiceName = "MyAPRS";
-
-    protected override void OnStart(string[] args) => worker = Task.Run(async () =>
+    internal async Task RunAsync()
     {
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => shutdown.Cancel();
         try
         {
             var settings = Archive.Settings();
             Directory.CreateDirectory(Archive.Data);
             Task connection = CollectAsync(settings.Callsign, settings.YaesuMetres, shutdown.Token);
             Task heartbeat = PublishAsync(shutdown.Token);
-            try { await await Task.WhenAny(connection, heartbeat); }
+            Task dashboard = new Dashboard().RunAsync(shutdown.Token);
+            try { await await Task.WhenAny(connection, heartbeat, dashboard); }
             finally
             {
                 shutdown.Cancel();
-                try { await Task.WhenAll(connection, heartbeat); }
+                try { await Task.WhenAll(connection, heartbeat, dashboard); }
                 catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
             }
         }
@@ -63,17 +62,10 @@ internal sealed class LoggerService : ServiceBase
         {
             try { WriteStatus(status with { State = "Failed", Detail = ex.Message }); }
             catch (Exception) { }
-            Environment.Exit(1);
+            throw;
         }
-    });
-
-    protected override void OnStop()
-    {
-        shutdown.Cancel();
-        worker?.Wait(TimeSpan.FromSeconds(8));
         try { WriteStatus(status with { State = "Stopped", Detail = null }); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private async Task PublishAsync(CancellationToken token)

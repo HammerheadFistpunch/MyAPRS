@@ -1,7 +1,7 @@
 [Setup]
 AppId=MyAPRS
 AppName=MyAPRS
-AppVersion=1.0.0
+AppVersion=1.1.0
 DefaultDirName={autopf}\MyAPRS
 DisableProgramGroupPage=yes
 DisableStartupPrompt=yes
@@ -17,6 +17,7 @@ WizardStyle=modern
 
 [Files]
 Source: "publish\MyAPRS.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "publish\nssm.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{commonappdata}\MyAPRS"; Permissions: users-readexec; Flags: uninsneveruninstall
@@ -102,7 +103,9 @@ end;
 
 function RunTool(Name, Arguments: String): Integer;
 begin
-  if not Exec(ExpandConstant('{sys}\') + Name, Arguments, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+  if Name = 'nssm.exe' then Name := ExpandConstant('{app}\nssm.exe')
+  else Name := ExpandConstant('{sys}\') + Name;
+  if not Exec(Name, Arguments, '', SW_HIDE, ewWaitUntilTerminated, Result) then
     Result := -1;
 end;
 
@@ -142,7 +145,7 @@ end;
 
 procedure CurStepChanged(Step: TSetupStep);
 var
-  DataDir, CsvPath, Flag, Mode, CommandLine: String;
+  DataDir, CsvPath, Flag: String;
   Code: Integer;
 begin
   if Step <> ssPostInstall then Exit;
@@ -165,12 +168,31 @@ begin
     'Granting the logger access to its settings');
 
   Code := RunTool('sc.exe', 'query MyAPRS');
-  if Code = 1060 then Mode := 'create'
-  else if Code = 0 then Mode := 'config'
-  else RaiseException('Could not query the MyAPRS Windows service.');
-  CommandLine := Mode + ' MyAPRS binPath= "\"' + ExpandConstant('{app}\MyAPRS.exe') +
-    '\" --service" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "MyAPRS"';
-  CheckTool('sc.exe', CommandLine, 'Registering the MyAPRS Windows service');
+  if Code = 0 then
+  begin
+    CheckTool('sc.exe', 'delete MyAPRS', 'Replacing the old MyAPRS service');
+    // SCM may keep a deleted service open briefly after it stops.
+    for Code := 1 to 40 do
+    begin
+      if RunTool('sc.exe', 'query MyAPRS') = 1060 then Break;
+      Sleep(500);
+    end;
+    if RunTool('sc.exe', 'query MyAPRS') <> 1060 then
+      RaiseException('Windows has not released the previous MyAPRS service. Close Services and retry setup.');
+  end
+  else if Code <> 1060 then RaiseException('Could not query the MyAPRS Windows service.');
+  RunTool('netsh.exe', 'http delete urlacl url=http://+:5008/');
+  CheckTool('netsh.exe', 'http add urlacl url=http://+:5008/ user="NT AUTHORITY\LOCAL SERVICE"',
+    'Reserving the dashboard URL');
+  RunTool('netsh.exe', 'advfirewall firewall delete rule name="MyAPRS-5008"');
+  CheckTool('netsh.exe', 'advfirewall firewall add rule name="MyAPRS-5008" dir=in action=allow protocol=TCP localport=5008 profile=private',
+    'Allowing the dashboard on private networks');
+  CheckTool('nssm.exe', 'install MyAPRS "' + ExpandConstant('{app}\MyAPRS.exe') + '" --daemon',
+    'Registering the NSSM service');
+  CheckTool('nssm.exe', 'set MyAPRS AppDirectory "' + ExpandConstant('{app}') + '"', 'Setting the service directory');
+  CheckTool('nssm.exe', 'set MyAPRS AppExit Default Restart', 'Configuring NSSM restart');
+  CheckTool('sc.exe', 'config MyAPRS start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "MyAPRS"',
+    'Configuring the MyAPRS service account');
   CheckTool('sc.exe', 'failure MyAPRS reset= 86400 actions= restart/5000/restart/15000/restart/30000',
     'Configuring logger recovery');
   CheckTool('sc.exe', 'failureflag MyAPRS 1', 'Enabling logger recovery');
@@ -194,5 +216,7 @@ begin
     Exit;
   end;
   RunTool('taskkill.exe', '/F /IM MyAPRS.exe');
+  RunTool('netsh.exe', 'http delete urlacl url=http://+:5008/');
+  RunTool('netsh.exe', 'advfirewall firewall delete rule name="MyAPRS-5008"');
   Result := True;
 end;

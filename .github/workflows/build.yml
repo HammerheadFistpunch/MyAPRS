@@ -18,6 +18,15 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Publish Windows x64 app
         run: dotnet publish APRSScraper.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Bundle NSSM
+        shell: pwsh
+        run: |
+          choco install nssm --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nssm = Get-ChildItem "$env:ProgramData\chocolatey\lib\nssm" -Filter nssm.exe -Recurse |
+            Where-Object FullName -Match 'win64' | Select-Object -First 1
+          if (!$nssm) { throw 'Could not find the 64-bit NSSM executable' }
+          Copy-Item $nssm.FullName publish\nssm.exe
       - name: Compile single-EXE installer
         shell: pwsh
         run: |
@@ -41,6 +50,9 @@ jobs:
           $heartbeatDeadline = (Get-Date).AddSeconds(15)
           while (!(Test-Path $status) -and (Get-Date) -lt $heartbeatDeadline) { Start-Sleep -Seconds 1 }
           if (!(Test-Path $status)) { throw 'Logger did not publish status' }
+          $dashboard = Invoke-RestMethod http://localhost:5008/api/status
+          if ($dashboard.callsign -ne 'N0CALL-9') { throw 'Dashboard did not report the configured station' }
+          if ((Invoke-WebRequest http://localhost:5008/).Content -notmatch 'MyAPRS') { throw 'Dashboard page did not load' }
           Stop-Process -Id $oldPid -Force
           $deadline = (Get-Date).AddSeconds(35)
           do {

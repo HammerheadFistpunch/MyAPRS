@@ -1,16 +1,13 @@
-using System.ServiceProcess;
-
 namespace MyAPRS;
 
 internal static class Program
 {
     [STAThread]
-    private static void Main(string[] args)
+    private static async Task Main(string[] args)
     {
-        if (args.Contains("--service"))
+        if (args.Contains("--daemon") || args.Contains("--service"))
         {
-            using var service = new LoggerService();
-            ServiceBase.Run(service);
+            await new LoggerService().RunAsync();
             return;
         }
 
