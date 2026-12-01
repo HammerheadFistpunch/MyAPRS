@@ -23,8 +23,9 @@ jobs:
         run: |
           choco install nssm --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $nssm = Get-ChildItem "$env:ProgramData\chocolatey\lib\nssm" -Filter nssm.exe -Recurse |
-            Where-Object FullName -Match 'win64' | Select-Object -First 1
+          $candidates = @(Get-ChildItem 'C:\tools', "$env:ProgramData\chocolatey\lib" -Filter nssm.exe -Recurse -ErrorAction SilentlyContinue)
+          $nssm = $candidates | Where-Object FullName -Match 'win64|x64' | Select-Object -First 1
+          if (!$nssm) { $nssm = $candidates | Select-Object -First 1 }
           if (!$nssm) { throw 'Could not find the 64-bit NSSM executable' }
           Copy-Item $nssm.FullName publish\nssm.exe
       - name: Compile single-EXE installer
